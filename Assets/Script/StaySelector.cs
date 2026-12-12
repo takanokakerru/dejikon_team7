@@ -1,17 +1,19 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
-using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>
-/// 宿泊地選択画面(BAD UI版)
-/// 1. 都道府県をスライダーで選ぶ(47件、1つずつ刻み)。「決定」を押すと
-///    「本当にこの県ですか?」が出る。「はい」にカーソルを合わせると「いいえ」と入れ替わる(SwapOnHover)
-/// 2. その都道府県の宿泊地を、横4列で並べる(画面には縦8行ぶん見え、残りはスクロール)。
-///    評価(★)の低い順に上から表示する。スクロールは SlowScroll で異常に遅い。
-/// 宿泊地の名前と評価は都道府県ごとに固定(架空の宿)。
+/// 宿泊地選択〜部屋選択(BAD UI版)
+/// 1. 都道府県をスライダーで選ぶ(47件)。「決定」→「本当にこの県ですか?」(「はい」にカーソルを合わせると「いいえ」と入れ替わる)
+/// 2. 宿泊地(ホテル)を、横3列で並べる(画面には縦8行ぶん見え、残りはスクロール)。
+///    評価(★)の低い順。スクロールは SlowScroll で異常に遅い。
+///    左上の「戻る」はスタート画面へ。
+/// 3. ホテルを選ぶと、右下に「次へ」(左・目立たない)と「戻る」(右・色つき)が出る。
+///    色つきの「戻る」は都道府県の選択へ戻る。「次へ」で部屋の選択へ。
+/// 4. 部屋の選択: 101〜909のうち、ランダムな連番を5〜10個表示。押すと1/3の確率で満室になり、ホテル選びからやり直し。
 /// </summary>
 public class StaySelector : MonoBehaviour
 {
@@ -24,6 +26,7 @@ public class StaySelector : MonoBehaviour
     [Header("パネル")]
     [SerializeField] private GameObject prefecturePanel;
     [SerializeField] private GameObject lodgingPanel;
+    [SerializeField] private GameObject roomPanel;
 
     [Header("都道府県の選択")]
     [SerializeField] private Slider prefectureSlider;
@@ -36,20 +39,42 @@ public class StaySelector : MonoBehaviour
     [SerializeField] private Button yesButton;
     [SerializeField] private Button noButton;
 
-    [Header("宿泊地の一覧(GridLayoutGroup が付いたもの)")]
+    [Header("宿泊地(ホテル)の一覧")]
+    [Tooltip("GridLayoutGroup が付いたもの(横3列)")]
     [SerializeField] private RectTransform lodgingGrid;
+    [Tooltip("左上の「戻る」。スタート画面へ戻る")]
+    [SerializeField] private Button backToStartButton;
+    [Tooltip("ホテルを選んだら出る、右下の2つのボタンをまとめたもの")]
+    [SerializeField] private GameObject selectionButtons;
+    [Tooltip("左の「次へ」(目立たない)")]
+    [SerializeField] private Button nextButton;
+    [Tooltip("右の「戻る」(色つき。都道府県の選択へ戻る)")]
+    [SerializeField] private Button backToPrefectureButton;
+
+    [Header("部屋の選択")]
+    [Tooltip("GridLayoutGroup が付いたもの")]
+    [SerializeField] private RectTransform roomGrid;
 
     [Header("表示")]
     [SerializeField] private Text titleText;
     [SerializeField] private Text messageText;
-    [SerializeField] private Button backButton;
 
     [Header("設定")]
-    [Tooltip("宿泊地を選んだあとに移動するシーン名。空なら移動せず、メッセージを出すだけ")]
+    [Tooltip("スタート画面のシーン名。Build Settings に入っている名前に合わせてください")]
+    [SerializeField] private string startSceneName = "Start";
+    [Tooltip("部屋を予約できたあとに移動するシーン名。空なら移動せず、メッセージを出すだけ")]
     [SerializeField] private string nextSceneName = "";
 
-    /// <summary>1つの都道府県に並べる宿泊地の数(4列 × 15行)。画面には8行ぶんしか見えない。</summary>
-    private const int LodgingCount = 60;
+    private const int LodgingCount = 60;          // 1つの都道府県に並べる宿泊地の数(3列 × 20行)
+    private const int RoomCountMin = 5;           // 表示する部屋数(最小)
+    private const int RoomCountMax = 10;          // 表示する部屋数(最大)
+    private const int RoomNumberMin = 101;
+    private const int RoomNumberMax = 909;
+    private const float RoomFullChance = 1f / 3f; // 満室になる確率
+    private const float FullMessageSeconds = 1.5f;
+
+    private static readonly Color CardColor = new Color(0.9f, 0.9f, 0.9f);
+    private static readonly Color CardSelectedColor = new Color(0.7f, 0.88f, 1f);
 
     /// <summary>選んだ都道府県。次のシーンから参照できます。</summary>
     public static string SelectedPrefecture { get; private set; }
@@ -60,9 +85,13 @@ public class StaySelector : MonoBehaviour
     /// <summary>選んだ宿泊地の評価(1.0〜5.0)。</summary>
     public static float SelectedRating { get; private set; }
 
+    /// <summary>予約できた部屋番号。</summary>
+    public static int SelectedRoom { get; private set; }
+
     public const string PrefsPrefecture = "StayPrefecture";
     public const string PrefsLodging = "StayLodging";
     public const string PrefsRating = "StayRating";
+    public const string PrefsRoom = "StayRoom";
 
     private static readonly string[] Prefectures =
     {
@@ -85,8 +114,12 @@ public class StaySelector : MonoBehaviour
         "ホテル", "旅館", "荘", "イン", "ゲストハウス", "リゾート", "民宿", "別邸"
     };
 
-    private int pendingIndex;          // スライダーで今選んでいる都道府県
-    private string currentPrefecture;  // 宿泊地を表示中の都道府県
+    private int pendingIndex;           // スライダーで今選んでいる都道府県
+    private int currentIndex;           // 宿泊地を表示中の都道府県
+    private string currentPrefecture;
+    private Lodging pendingLodging;     // 一覧で選んだホテル
+    private Image selectedCardImage;    // 選んだホテルのカード(色を変えるため)
+    private bool busy;                  // 満室メッセージの表示中などは押せない
 
     private void Awake()
     {
@@ -101,12 +134,15 @@ public class StaySelector : MonoBehaviour
         if (decideButton != null) decideButton.onClick.AddListener(OnDecideClicked);
         if (yesButton != null) yesButton.onClick.AddListener(OnYesClicked);
         if (noButton != null) noButton.onClick.AddListener(OnNoClicked);
-        if (backButton != null) backButton.onClick.AddListener(ShowPrefecturePanel);
+        if (backToStartButton != null) backToStartButton.onClick.AddListener(OnBackToStartClicked);
+        if (nextButton != null) nextButton.onClick.AddListener(ShowRoomPanel);
+        if (backToPrefectureButton != null) backToPrefectureButton.onClick.AddListener(ShowPrefecturePanel);
     }
 
     private void Start()
     {
-        if (titleText == null || prefectureSlider == null || prefectureText == null || lodgingGrid == null || confirmDialog == null)
+        if (titleText == null || prefectureSlider == null || prefectureText == null || lodgingGrid == null ||
+            confirmDialog == null || roomPanel == null || roomGrid == null || selectionButtons == null)
         {
             Debug.LogError("StaySelector: 必要な欄が割り当てられていません。Inspector を確認してください。");
             return;
@@ -115,10 +151,18 @@ public class StaySelector : MonoBehaviour
         ShowPrefecturePanel();
     }
 
+    // ---------------------------------------------------------------- 都道府県の選択
+
+    private void ShowPanel(GameObject target)
+    {
+        prefecturePanel.SetActive(target == prefecturePanel);
+        lodgingPanel.SetActive(target == lodgingPanel);
+        roomPanel.SetActive(target == roomPanel);
+    }
+
     private void ShowPrefecturePanel()
     {
-        prefecturePanel.SetActive(true);
-        lodgingPanel.SetActive(false);
+        ShowPanel(prefecturePanel);
         confirmDialog.SetActive(false);
         titleText.text = "宿泊する都道府県を選んでください";
         ShowMessage("");
@@ -160,9 +204,16 @@ public class StaySelector : MonoBehaviour
         confirmDialog.SetActive(false);
     }
 
+    // ---------------------------------------------------------------- 宿泊地(ホテル)の選択
+
     private void ShowLodgings(int index)
     {
+        currentIndex = index;
         currentPrefecture = Prefectures[index];
+
+        // 選択状態をリセットし、右下のボタンを隠す
+        selectedCardImage = null;
+        selectionButtons.SetActive(false);
 
         ClearChildren(lodgingGrid);
         lodgingGrid.anchoredPosition = Vector2.zero; // スクロール位置を先頭に戻す
@@ -170,33 +221,107 @@ public class StaySelector : MonoBehaviour
         {
             Lodging selected = lodging;
             string label = selected.name + "\n★" + selected.rating.ToString("0.0", CultureInfo.InvariantCulture);
-            CreateGridButton(lodgingGrid, label, 26, () => OnLodgingSelected(selected));
+            Button card = CreateGridButton(lodgingGrid, label, 30);
+            card.onClick.AddListener(() => OnLodgingClicked(selected, card));
         }
 
-        prefecturePanel.SetActive(false);
-        lodgingPanel.SetActive(true);
+        ShowPanel(lodgingPanel);
         titleText.text = currentPrefecture + "の宿泊地を選んでください";
         ShowMessage("");
     }
 
-    private void OnLodgingSelected(Lodging lodging)
+    private void OnLodgingClicked(Lodging lodging, Button card)
     {
+        if (selectedCardImage != null) selectedCardImage.color = CardColor;
+        selectedCardImage = card.GetComponent<Image>();
+        selectedCardImage.color = CardSelectedColor;
+
+        pendingLodging = lodging;
+        selectionButtons.SetActive(true);
+        ShowMessage("選択中: " + lodging.name + "(★" + lodging.rating.ToString("0.0", CultureInfo.InvariantCulture) + ")");
+    }
+
+    private void OnBackToStartClicked()
+    {
+        if (string.IsNullOrEmpty(startSceneName) || !Application.CanStreamedLevelBeLoaded(startSceneName))
+        {
+            Debug.LogWarning("StaySelector: スタート画面のシーン名「" + startSceneName + "」が見つかりません。StayManager の Start Scene Name と Build Settings を確認してください。");
+            ShowMessage("スタート画面が見つかりません(Start Scene Name を確認してください)");
+            return;
+        }
+
+        SceneManager.LoadScene(startSceneName);
+    }
+
+    // ---------------------------------------------------------------- 部屋の選択
+
+    private void ShowRoomPanel()
+    {
+        ShowPanel(roomPanel);
+        titleText.text = pendingLodging.name + " のお部屋を選んでください";
+        ShowMessage("");
+
+        // 101〜909 のうち、ランダムな位置から始まる連番を 5〜10個
+        int count = UnityEngine.Random.Range(RoomCountMin, RoomCountMax + 1);
+        int start = UnityEngine.Random.Range(RoomNumberMin, RoomNumberMax - count + 2);
+
+        ClearChildren(roomGrid);
+        for (int i = 0; i < count; i++)
+        {
+            int room = start + i;
+            Button button = CreateGridButton(roomGrid, room.ToString(), 48);
+            button.onClick.AddListener(() => OnRoomClicked(room));
+        }
+    }
+
+    private void OnRoomClicked(int room)
+    {
+        if (busy) return;
+
+        // 1/3の確率で満室
+        if (UnityEngine.Random.value < RoomFullChance)
+        {
+            StartCoroutine(RoomFullRoutine());
+            return;
+        }
+
+        busy = true;
         SelectedPrefecture = currentPrefecture;
-        SelectedLodging = lodging.name;
-        SelectedRating = lodging.rating;
+        SelectedLodging = pendingLodging.name;
+        SelectedRating = pendingLodging.rating;
+        SelectedRoom = room;
 
         PlayerPrefs.SetString(PrefsPrefecture, SelectedPrefecture);
         PlayerPrefs.SetString(PrefsLodging, SelectedLodging);
         PlayerPrefs.SetFloat(PrefsRating, SelectedRating);
+        PlayerPrefs.SetInt(PrefsRoom, SelectedRoom);
         PlayerPrefs.Save();
 
-        ShowMessage(SelectedPrefecture + " " + SelectedLodging + " を選びました");
+        ShowMessage(SelectedPrefecture + " " + SelectedLodging + " " + room + "号室を予約しました");
 
         if (!string.IsNullOrEmpty(nextSceneName))
         {
             SceneManager.LoadScene(nextSceneName);
         }
+        else
+        {
+            busy = false;
+        }
     }
+
+    private IEnumerator RoomFullRoutine()
+    {
+        busy = true;
+        ShowMessage("この部屋は空いていません");
+        yield return new WaitForSeconds(FullMessageSeconds);
+        busy = false;
+
+        // ホテルを選ぶ画面からやり直し
+        ShowLodgings(currentIndex);
+        ShowMessage("満室でした。ホテルを選び直してください");
+    }
+
+    // ---------------------------------------------------------------- 共通
 
     /// <summary>
     /// 都道府県ごとに固定の宿泊地リストを作る(同じ都道府県なら、何度開いても同じ並び・同じ評価)。
@@ -249,17 +374,16 @@ public class StaySelector : MonoBehaviour
         }
     }
 
-    private void CreateGridButton(RectTransform parent, string label, int fontSize, UnityAction onClick)
+    private Button CreateGridButton(RectTransform parent, string label, int fontSize)
     {
         var go = new GameObject("Item", typeof(RectTransform), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
 
         var image = go.GetComponent<Image>();
-        image.color = new Color(0.9f, 0.9f, 0.9f);
+        image.color = CardColor;
 
         var button = go.GetComponent<Button>();
         button.targetGraphic = image;
-        button.onClick.AddListener(onClick);
 
         var textGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
         textGo.transform.SetParent(go.transform, false);
@@ -277,6 +401,8 @@ public class StaySelector : MonoBehaviour
         text.alignment = TextAnchor.MiddleCenter;
         text.color = Color.black;
         text.raycastTarget = false;
+
+        return button;
     }
 
     private void ShowMessage(string message)

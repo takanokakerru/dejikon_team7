@@ -8,7 +8,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// メニュー「BadUI > 宿泊地選択シーンを自動作成」を押すと、
-/// 宿泊地選択シーン(UI配置・スクリプトの割り当て込み)を自動で作ります。
+/// 宿泊地選択シーン(都道府県 → ホテル → 部屋)を、UI配置・スクリプトの割り当て込みで自動で作ります。
 /// 必ず Assets/Editor/ フォルダに置いてください。
 /// 既存の StaySelection.unity には触らず、StaySelectionDraft.unity として作ります。
 /// </summary>
@@ -52,9 +52,9 @@ public static class StaySceneBuilder
         eventSystem.AddComponent<StandaloneInputModule>();
 #endif
 
-        // タイトルとメッセージ
+        // タイトルとメッセージ(メッセージは、右下のボタンと重ならないよう左寄せ)
         Text title = CreateText(canvas, "TitleText", "", new Vector2(0, 460), new Vector2(1600, 90), 56, font, Color.white);
-        Text message = CreateText(canvas, "MessageText", "", new Vector2(0, -450), new Vector2(1600, 60), 36, font, new Color(1f, 0.85f, 0.4f));
+        Text message = CreateText(canvas, "MessageText", "", new Vector2(-350, -450), new Vector2(1100, 60), 36, font, new Color(1f, 0.85f, 0.4f));
 
         // 都道府県パネル(スライダーで選び、決定を押す)
         RectTransform prefecturePanel = CreateStretchPanel(canvas, "PrefecturePanel");
@@ -62,10 +62,21 @@ public static class StaySceneBuilder
         Slider prefectureSlider = CreateSlider(prefecturePanel, "PrefectureSlider", new Vector2(0, -60), new Vector2(300, 80));
         Button decide = CreateButton(prefecturePanel, "DecideButton", "決定", new Vector2(0, -250), new Vector2(320, 110), 56, font);
 
-        // 宿泊地パネル(4列。画面には8行ぶん見え、残りは遅いスクロールで見る)
+        // 宿泊地(ホテル)パネル(横3列。画面には8行ぶん見え、残りは遅いスクロールで見る)
         RectTransform lodgingPanel = CreateStretchPanel(canvas, "LodgingPanel");
-        RectTransform lodgingGrid = CreateScrollArea(lodgingPanel, "LodgingViewport", "LodgingGrid", new Vector2(400, 78), new Vector2(10, 6), 4);
-        Button back = CreateButton(lodgingPanel, "BackButton", "戻る", new Vector2(-760, 460), new Vector2(260, 80), 40, font);
+        RectTransform lodgingGrid = CreateScrollArea(lodgingPanel, "LodgingViewport", "LodgingGrid", new Vector2(540, 80), new Vector2(12, 6), 3);
+        Button backToStart = CreateButton(lodgingPanel, "BackToStartButton", "戻る", new Vector2(-760, 460), new Vector2(260, 80), 40, font);
+
+        // ホテルを選んだら右下に出るボタン。左が「次へ」(目立たない)、右が「戻る」(色つきで、次へのボタンに見せかける)
+        RectTransform selectionButtons = CreateStretchPanel(lodgingPanel, "SelectionButtons");
+        Button next = CreateButton(selectionButtons, "NextButton", "次へ", new Vector2(570, -450), new Vector2(240, 90), 44, font);
+        Button backToPrefecture = CreateButton(selectionButtons, "BackToPrefectureButton", "戻る", new Vector2(830, -450), new Vector2(240, 90), 44, font);
+        Paint(next, new Color(0.75f, 0.75f, 0.75f), new Color(0.45f, 0.45f, 0.45f));
+        Paint(backToPrefecture, new Color(0.2f, 0.6f, 1f), Color.white);
+
+        // 部屋パネル(ランダムな連番の部屋番号が5〜10個並ぶ)
+        RectTransform roomPanel = CreateStretchPanel(canvas, "RoomPanel");
+        RectTransform roomGrid = CreateGrid(roomPanel, "RoomGrid", new Vector2(0, 40), new Vector2(1500, 300), new Vector2(260, 110), new Vector2(20, 20), 5);
 
         // 確認ダイアログ(いちばん手前に出す。「はい」にカーソルを合わせると「いいえ」と入れ替わる)
         RectTransform dialog = CreateStretchPanel(canvas, "ConfirmDialog");
@@ -83,6 +94,7 @@ public static class StaySceneBuilder
         var so = new SerializedObject(selector);
         Assign(so, "prefecturePanel", prefecturePanel.gameObject);
         Assign(so, "lodgingPanel", lodgingPanel.gameObject);
+        Assign(so, "roomPanel", roomPanel.gameObject);
         Assign(so, "prefectureSlider", prefectureSlider);
         Assign(so, "prefectureText", prefectureText);
         Assign(so, "decideButton", decide);
@@ -91,9 +103,13 @@ public static class StaySceneBuilder
         Assign(so, "yesButton", yes);
         Assign(so, "noButton", no);
         Assign(so, "lodgingGrid", lodgingGrid);
+        Assign(so, "backToStartButton", backToStart);
+        Assign(so, "selectionButtons", selectionButtons.gameObject);
+        Assign(so, "nextButton", next);
+        Assign(so, "backToPrefectureButton", backToPrefecture);
+        Assign(so, "roomGrid", roomGrid);
         Assign(so, "titleText", title);
         Assign(so, "messageText", message);
-        Assign(so, "backButton", back);
         so.ApplyModifiedPropertiesWithoutUndo();
 
         // ダイアログは最初は閉じておく(実行時は StaySelector が管理する)
@@ -110,7 +126,17 @@ public static class StaySceneBuilder
             EditorBuildSettings.scenes = scenes.ToArray();
         }
 
-        EditorUtility.DisplayDialog("完成", ScenePath + " を作りました。\n再生ボタンで動作を確認できます。", "OK");
+        EditorUtility.DisplayDialog("完成",
+            ScenePath + " を作りました。\n\n" +
+            "スタート画面に戻るには、Hierarchy の StayManager の「Start Scene Name」に、\n" +
+            "スタート画面のシーン名を入れてください(Build Settings に入っている必要があります)。", "OK");
+    }
+
+    /// <summary>ボタンの色と文字の色を変える。</summary>
+    private static void Paint(Button button, Color buttonColor, Color textColor)
+    {
+        button.GetComponent<Image>().color = buttonColor;
+        button.GetComponentInChildren<Text>().color = textColor;
     }
 
     private static RectTransform CreateStretchPanel(Transform parent, string name)
@@ -122,6 +148,24 @@ public static class StaySceneBuilder
         rt.anchorMax = Vector2.one;
         rt.offsetMin = Vector2.zero;
         rt.offsetMax = Vector2.zero;
+        return rt;
+    }
+
+    private static RectTransform CreateGrid(Transform parent, string name, Vector2 pos, Vector2 size, Vector2 cellSize, Vector2 spacing, int columns)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(GridLayoutGroup));
+        go.transform.SetParent(parent, false);
+
+        var rt = (RectTransform)go.transform;
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = size;
+
+        var grid = go.GetComponent<GridLayoutGroup>();
+        grid.cellSize = cellSize;
+        grid.spacing = spacing;
+        grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        grid.constraintCount = columns;
+        grid.childAlignment = TextAnchor.UpperCenter;
         return rt;
     }
 
@@ -163,7 +207,7 @@ public static class StaySceneBuilder
         slow.viewport = viewport;
         slow.content = content;
 
-        // 一覧の右横にスクロールバーを置く(つまんで動かせば、下の候補まで普通の速さで見られる)
+        // 一覧の右横にスクロールバーを置く(つまんで動かせば、下の候補まで見られる)
         slow.scrollbar = CreateScrollbar(parent, "LodgingScrollbar", new Vector2(880, -40), new Vector2(36, 700));
 
         return content;
