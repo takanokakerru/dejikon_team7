@@ -31,7 +31,7 @@ public class BirthDateSelector : MonoBehaviour
 
     [Header("設定")]
     [SerializeField] private int minYear = 1900;
-    [SerializeField] private string nextSceneName = "StaySelection";
+    [SerializeField] private string nextSceneName = "StaySelectionDraft";
     [Tooltip("ボタンを押したとき、いたずらが起きる確率(0~1)")]
     [Range(0f, 1f)] [SerializeField] private float mischiefChance = 0.15f;
     [SerializeField] private float repeatDelay = 0.6f;

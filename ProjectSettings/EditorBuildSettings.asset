@@ -18,7 +18,13 @@ EditorBuildSettings:
     path: Assets/Scenes/GameOver.unity
     guid: fe5419dd172906147a6a68d5abab723a
   - enabled: 1
-    path: Assets/Scenes/BirthDateSelection.unity
+    path: Assets/Scenes/BirthDateSelector.unity
     guid: 29a8cef7267962e4ea6517b6b4532eb0
+  - enabled: 1
+    path: Assets/Scenes/StaySelectionDraft.unity
+    guid: baf7541fae6cdf445b79c76771ba3ed6
+  - enabled: 1
+    path: Assets/Scenes/BirthDateSelection.unity
+    guid: b5604e1a415281348b99395bf1902ee6
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

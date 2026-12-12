@@ -163,7 +163,43 @@ public static class StaySceneBuilder
         slow.viewport = viewport;
         slow.content = content;
 
+        // 一覧の右横にスクロールバーを置く(つまんで動かせば、下の候補まで普通の速さで見られる)
+        slow.scrollbar = CreateScrollbar(parent, "LodgingScrollbar", new Vector2(880, -40), new Vector2(36, 700));
+
         return content;
+    }
+
+    private static Scrollbar CreateScrollbar(Transform parent, string name, Vector2 pos, Vector2 size)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+        go.transform.SetParent(parent, false);
+
+        var rt = (RectTransform)go.transform;
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = size;
+        go.GetComponent<Image>().color = new Color(0.25f, 0.25f, 0.3f);
+
+        var slidingArea = CreateChild(go.transform, "Sliding Area", null);
+        slidingArea.anchorMin = Vector2.zero;
+        slidingArea.anchorMax = Vector2.one;
+        slidingArea.offsetMin = Vector2.zero;
+        slidingArea.offsetMax = Vector2.zero;
+
+        var handle = CreateChild(slidingArea, "Handle", typeof(Image));
+        handle.anchorMin = Vector2.zero;
+        handle.anchorMax = Vector2.one;
+        handle.offsetMin = Vector2.zero;
+        handle.offsetMax = Vector2.zero;
+        var handleImage = handle.GetComponent<Image>();
+        handleImage.color = new Color(0.4f, 0.7f, 1f);
+
+        var scrollbar = go.GetComponent<Scrollbar>();
+        scrollbar.handleRect = handle;
+        scrollbar.targetGraphic = handleImage;
+        scrollbar.direction = Scrollbar.Direction.TopToBottom; // 上が0、下が1
+        scrollbar.size = 0.3f;
+        scrollbar.value = 0f;
+        return scrollbar;
     }
 
     private static Slider CreateSlider(Transform parent, string name, Vector2 pos, Vector2 size)
