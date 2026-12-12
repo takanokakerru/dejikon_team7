@@ -8,7 +8,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// メニュー「BadUI > 生年月日シーンを自動作成」を押すと、
-/// 生年月日選択シーン(UI配置・スクリプトの割り当て込み)を自動で作ります。
+/// 生年月日選択シーン(ダイヤル式。UI配置・スクリプトの割り当て込み)を自動で作ります。
 /// 必ず Assets/Editor/ フォルダに置いてください。
 /// </summary>
 public static class BirthDateSceneBuilder
@@ -44,7 +44,7 @@ public static class BirthDateSceneBuilder
         scaler.referenceResolution = new Vector2(1920, 1080);
         Transform canvas = canvasGo.transform;
 
-        // EventSystem(クリックを受け取るのに必要)
+        // EventSystem(クリックやドラッグを受け取るのに必要)
         var eventSystem = new GameObject("EventSystem", typeof(EventSystem));
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
         eventSystem.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
@@ -56,14 +56,18 @@ public static class BirthDateSceneBuilder
         CreateText(canvas, "Title", "生年月日を入力してください", new Vector2(0, 430), new Vector2(1200, 100), 64, font, Color.white);
         Text message = CreateText(canvas, "MessageText", "", new Vector2(0, 330), new Vector2(1600, 80), 40, font, new Color(1f, 0.5f, 0.5f));
 
-        // 年・月・日の列
-        // 年はスライダー式(値の表示は中央、スライダーはその下)
-        Text yearText = CreateText(canvas, "YearText", "0", new Vector2(-500, 0), new Vector2(300, 150), 100, font, Color.white);
-        CreateText(canvas, "YearUnit", "年", new Vector2(-500 + 190, -20), new Vector2(100, 100), 48, font, Color.white);
-        Slider yearSlider = CreateSlider(canvas, "YearSlider", new Vector2(-500, -170), new Vector2(420, 80));
+        // 年・月・日のダイヤル(数字は上に表示。ダイヤルは回して使う)
+        Text yearText = CreateText(canvas, "YearText", "0", new Vector2(-500, 200), new Vector2(300, 150), 100, font, Color.white);
+        CreateText(canvas, "YearUnit", "年", new Vector2(-500 + 190, 180), new Vector2(100, 100), 48, font, Color.white);
+        DialInput yearDial = CreateDial(canvas, "YearDial", new Vector2(-500, -40), 6f);
 
-        var month = CreateColumn(canvas, "Month", "月", 0, font);
-        var day = CreateColumn(canvas, "Day", "日", 500, font);
+        Text monthText = CreateText(canvas, "MonthText", "0", new Vector2(0, 200), new Vector2(300, 150), 100, font, Color.white);
+        CreateText(canvas, "MonthUnit", "月", new Vector2(190, 180), new Vector2(100, 100), 48, font, Color.white);
+        DialInput monthDial = CreateDial(canvas, "MonthDial", new Vector2(0, -40), 30f);
+
+        Text dayText = CreateText(canvas, "DayText", "0", new Vector2(500, 200), new Vector2(300, 150), 100, font, Color.white);
+        CreateText(canvas, "DayUnit", "日", new Vector2(500 + 190, 180), new Vector2(100, 100), 48, font, Color.white);
+        DialInput dayDial = CreateDial(canvas, "DayDial", new Vector2(500, -40), 12f);
 
         // 確定ボタン(逃げる)
         Button confirm = CreateButton(canvas, "ConfirmButton", "確定", new Vector2(0, -400), new Vector2(360, 120), 56, font);
@@ -73,15 +77,13 @@ public static class BirthDateSceneBuilder
         var manager = new GameObject("BirthDateManager");
         var selector = manager.AddComponent<BirthDateSelector>();
         var so = new SerializedObject(selector);
+        Assign(so, "yearDial", yearDial);
+        Assign(so, "monthDial", monthDial);
+        Assign(so, "dayDial", dayDial);
         Assign(so, "yearText", yearText);
-        Assign(so, "yearSlider", yearSlider);
-        Assign(so, "monthText", month.value);
-        Assign(so, "dayText", day.value);
+        Assign(so, "monthText", monthText);
+        Assign(so, "dayText", dayText);
         Assign(so, "messageText", message);
-        Assign(so, "monthUpButton", month.up);
-        Assign(so, "monthDownButton", month.down);
-        Assign(so, "dayUpButton", day.up);
-        Assign(so, "dayDownButton", day.down);
         Assign(so, "confirmButton", confirm);
         so.ApplyModifiedPropertiesWithoutUndo();
 
@@ -99,74 +101,50 @@ public static class BirthDateSceneBuilder
         EditorUtility.DisplayDialog("完成", ScenePath + " を作りました。\n再生ボタンで動作を確認できます。", "OK");
     }
 
-    private struct Column
+    /// <summary>
+    /// 回せるダイヤルを作る。円の中に目盛り(上の赤い印が基準)があり、回すと目盛りも一緒に回る。
+    /// degreesPerStep は、1つ数字が変わるのに必要な回転角度(度)。
+    /// </summary>
+    private static DialInput CreateDial(Transform parent, string name, Vector2 pos, float degreesPerStep)
     {
-        public Text value;
-        public Button up;
-        public Button down;
-    }
-
-    private static Column CreateColumn(Transform parent, string name, string unit, float x, Font font)
-    {
-        var column = new Column
-        {
-            up = CreateButton(parent, name + "UpButton", "▲", new Vector2(x, 170), new Vector2(200, 100), 56, font),
-            value = CreateText(parent, name + "Text", "0", new Vector2(x, 0), new Vector2(300, 150), 100, font, Color.white),
-            down = CreateButton(parent, name + "DownButton", "▼", new Vector2(x, -170), new Vector2(200, 100), 56, font),
-        };
-
-        // 単位(年・月・日)は値の右に表示
-        CreateText(parent, name + "Unit", unit, new Vector2(x + 190, -20), new Vector2(100, 100), 48, font, Color.white);
-        return column;
-    }
-
-    private static Slider CreateSlider(Transform parent, string name, Vector2 pos, Vector2 size)
-    {
-        var go = new GameObject(name, typeof(RectTransform), typeof(Slider));
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(DialInput));
         go.transform.SetParent(parent, false);
+
         var rt = (RectTransform)go.transform;
         rt.anchoredPosition = pos;
-        rt.sizeDelta = size;
+        rt.sizeDelta = new Vector2(260, 260);
 
-        // 背景の帯
-        var background = CreateChild(go.transform, "Background", typeof(Image));
-        background.anchorMin = new Vector2(0f, 0.4f);
-        background.anchorMax = new Vector2(1f, 0.6f);
-        background.offsetMin = Vector2.zero;
-        background.offsetMax = Vector2.zero;
-        background.GetComponent<Image>().color = new Color(0.35f, 0.35f, 0.4f);
+        var image = go.GetComponent<Image>();
+        image.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd"); // 円形の画像
+        image.color = new Color(0.8f, 0.82f, 0.9f);
+        image.raycastTarget = true; // つかんで回すために必要
 
-        // 塗りつぶし部分
-        var fillArea = CreateChild(go.transform, "Fill Area", null);
-        fillArea.anchorMin = new Vector2(0f, 0.4f);
-        fillArea.anchorMax = new Vector2(1f, 0.6f);
-        fillArea.offsetMin = new Vector2(5f, 0f);
-        fillArea.offsetMax = new Vector2(-15f, 0f);
-        var fill = CreateChild(fillArea, "Fill", typeof(Image));
-        fill.sizeDelta = new Vector2(10f, 0f);
-        fill.GetComponent<Image>().color = new Color(0.4f, 0.7f, 1f);
+        // 目盛り(上・右・下・左の4本。上だけ赤くて長い)。ダイヤルと一緒に回る
+        for (int i = 0; i < 4; i++)
+        {
+            var holder = CreateChild(go.transform, "Tick" + i, null);
+            holder.anchorMin = Vector2.zero;
+            holder.anchorMax = Vector2.one;
+            holder.offsetMin = Vector2.zero;
+            holder.offsetMax = Vector2.zero;
+            holder.localRotation = Quaternion.Euler(0f, 0f, -i * 90f);
 
-        // つまみ
-        var handleArea = CreateChild(go.transform, "Handle Slide Area", null);
-        handleArea.anchorMin = Vector2.zero;
-        handleArea.anchorMax = Vector2.one;
-        handleArea.offsetMin = new Vector2(10f, 0f);
-        handleArea.offsetMax = new Vector2(-10f, 0f);
-        var handle = CreateChild(handleArea, "Handle", typeof(Image));
-        handle.sizeDelta = new Vector2(40f, 0f);
-        var handleImage = handle.GetComponent<Image>();
-        handleImage.color = Color.white;
+            var bar = CreateChild(holder, "Bar", typeof(Image));
+            bar.anchorMin = new Vector2(0.5f, 1f);
+            bar.anchorMax = new Vector2(0.5f, 1f);
+            bar.pivot = new Vector2(0.5f, 1f);
+            bar.anchoredPosition = new Vector2(0f, -14f);
+            bar.sizeDelta = i == 0 ? new Vector2(16f, 64f) : new Vector2(10f, 36f);
 
-        var slider = go.GetComponent<Slider>();
-        slider.fillRect = fill;
-        slider.handleRect = handle;
-        slider.targetGraphic = handleImage;
-        slider.direction = Slider.Direction.LeftToRight;
-        slider.minValue = 0f;
-        slider.maxValue = 1f;
-        slider.wholeNumbers = false;
-        slider.value = 0f;
-        return slider;
+            var barImage = bar.GetComponent<Image>();
+            barImage.color = i == 0 ? new Color(1f, 0.35f, 0.3f) : new Color(0.3f, 0.3f, 0.4f);
+            barImage.raycastTarget = false;
+        }
+
+        var dial = go.GetComponent<DialInput>();
+        dial.degreesPerStep = degreesPerStep;
+        dial.friction = 1.5f; // 小さいほど、手を離したあとも長く回り続ける
+        return dial;
     }
 
     private static RectTransform CreateChild(Transform parent, string name, System.Type graphic)
