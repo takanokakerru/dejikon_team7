@@ -52,7 +52,7 @@ public class BirthDateSelector : MonoBehaviour
 
     private void Awake()
     {
-        maxYear = DateTime.Now.Year;
+        maxYear = DateTime.Now.Year+10;
 
         if (yearSlider != null)
         {
